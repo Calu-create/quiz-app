@@ -8,21 +8,39 @@
 
 <h3 id="q"></h3>
 
+<!-- 選択ボタン -->
+<button onclick="answer(true)">○ 正解</button>
+<button onclick="answer(false)">× 不正解</button>
+
+<br><br>
+
 <button onclick="showAnswer()">答えを見る</button>
 <button onclick="nextQuiz()">次の問題</button>
 
 <p id="a" style="display:none;"></p>
 
+<!-- スコア表示 -->
+<p id="score"></p>
+
 <script>
 const quiz = [
-  { q: "SharePointでJSが直接動かない理由は？", a: "セキュリティ設計のため" },
-  { q: "Copilotが出てくる原因は？", a: "文書扱いされているため" }
+  {
+    q: "SharePointでJSが直接動かない理由は？",
+    a: "セキュリティ設計のため",
+    correct: true
+  },
+  {
+    q: "Copilotが出てくる原因は？",
+    a: "文書扱いされているため",
+    correct: true
+  }
 ];
 
 let currentIndex = -1;
+let total = 0;
+let correctCount = 0;
 
 function loadQuiz() {
-  // 同じ問題が連続しないようにする
   let nextIndex;
   do {
     nextIndex = Math.floor(Math.random() * quiz.length);
@@ -31,22 +49,37 @@ function loadQuiz() {
   currentIndex = nextIndex;
 
   document.getElementById("q").innerText = quiz[currentIndex].q;
-  document.getElementById("a").innerText = quiz[currentIndex].a;
+  document.getElementById("a").innerText = "答え：" + quiz[currentIndex].a;
   document.getElementById("a").style.display = "none";
 }
 
-// 答え表示
+function answer(userAnswer) {
+  total++;
+  if (userAnswer === quiz[currentIndex].correct) {
+    correctCount++;
+    alert("正解！");
+  } else {
+    alert("不正解！");
+  }
+  updateScore();
+}
+
+function updateScore() {
+  document.getElementById("score").innerText =
+    `正解数：${correctCount} / ${total}`;
+}
+
 function showAnswer() {
   document.getElementById("a").style.display = "block";
 }
 
-// 次の問題
 function nextQuiz() {
   loadQuiz();
 }
 
 // 初期表示
 loadQuiz();
+updateScore();
 </script>
 
 </body>
