@@ -21,29 +21,26 @@
 <p id="status" style="color:#666;"></p>
 
 <script>
-/**
- * ====== 設定 ======
- * sitePath: 対象サイトのパス（同一サイトなら "" でもOK）
- * listTitle: SharePoint のリスト表示名
- * columns: リストの列名（必要に応じて変更）
- */
-const sitePath  = "{SITE_PATH}";     // 例: "/sites/JP_Navi" など
-const listTitle = "{LIST_TITLE}";    // 例: "Quiz"
+/** ===== 設定（あなたの指定に合わせ済み） ===== */
+const sitePath  = "";                 // 同じサイト配下で動かすなら空でOK（例: "/sites/xxx" にもできる）
+const listTitle = "クイズ_QA";        // リスト表示名
 
-const colQuestion = "Title";         // 標準列
-const colAnswer   = "Answer";        // 例: 複数行テキスト列の内部/表示名
-const colCorrect  = "Correct";       // 例: はい/いいえ列の内部/表示名
+// 列名（質問は「タイトル」優先、なければSharePoint標準の "Title" を使う）
+const colQuestionJP = "タイトル";
+const colQuestionEN = "Title";
+const colAnswer     = "Answer";
+const colCorrect    = "Correct";
 
-// SharePoint REST: /_api/web/lists/GetByTitle('List Title')/items でアイテム取得 [1](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/working-with-lists-and-list-items-with-rest)
-// fetch + Accept: application/json;odata=nometadata の例 [3](https://blog.8bit.co.jp/?p=23130)
+// SharePoint REST: /_api/web/lists/GetByTitle('List Title')/items [1](https://www.microsoft.com/en-us/microsoft-365-copilot)
+function escapeODataString(s){
+  // ODataの文字列内で ' は '' にエスケープ
+  return String(s).replace(/'/g, "''");
+}
 const apiUrl =
-  `${sitePath}/_api/web/lists/GetByTitle('${encodeURIComponent(listTitle)}')/items` +
-  `?$select=${encodeURIComponent([colQuestion, colAnswer, colCorrect].join(","))}`;
+  `${sitePath}/_api/web/lists/GetByTitle('${escapeODataString(listTitle)}')/items`;
 
-/**
- * ====== アプリ状態 ======
- */
-let quiz = [];            // SharePoint から取得した問題群
+/** ===== 状態 ===== */
+let quiz = [];
 let currentIndex = -1;
 let total = 0;
 let correctCount = 0;
@@ -54,30 +51,21 @@ const $score = document.getElementById("score");
 const $status = document.getElementById("status");
 const $btns = ["btnO","btnX","btnShow","btnNext"].map(id => document.getElementById(id));
 
-function setEnabled(enabled) {
-  $btns.forEach(b => b.disabled = !enabled);
-}
+function setEnabled(enabled){ $btns.forEach(b => b.disabled = !enabled); }
+function setStatus(msg){ $status.innerText = msg || ""; }
+function updateScore(){ $score.innerText = `正解数：${correctCount} / ${total}`; }
 
-function setStatus(msg) {
-  $status.innerText = msg || "";
-}
-
-function updateScore() {
-  $score.innerText = `正解数：${correctCount} / ${total}`;
-}
-
-function pickNextIndex() {
+function pickNextIndex(){
   if (quiz.length === 0) return -1;
   let next;
-  do {
-    next = Math.floor(Math.random() * quiz.length);
-  } while (next === currentIndex && quiz.length > 1);
+  do { next = Math.floor(Math.random() * quiz.length); }
+  while (next === currentIndex && quiz.length > 1);
   return next;
 }
 
-function renderCurrent() {
+function renderCurrent(){
   if (currentIndex < 0) {
-    $q.innerText = "問題がありません（リストを確認してください）";
+    $q.innerText = "問題がありません（リスト内容/列名を確認してください）";
     $a.style.display = "none";
     setEnabled(false);
     return;
@@ -88,23 +76,16 @@ function renderCurrent() {
   $a.style.display = "none";
 }
 
-function loadQuiz() {
+function loadQuiz(){
   currentIndex = pickNextIndex();
   renderCurrent();
 }
 
-/**
- * ====== 操作 ======
- */
-function showAnswer() {
-  $a.style.display = "block";
-}
+/** ===== 操作 ===== */
+function showAnswer(){ $a.style.display = "block"; }
+function nextQuiz(){ loadQuiz(); }
 
-function nextQuiz() {
-  loadQuiz();
-}
-
-function answer(userAnswer) {
+function answer(userAnswer){
   if (currentIndex < 0) return;
 
   total++;
@@ -115,40 +96,42 @@ function answer(userAnswer) {
   updateScore();
 }
 
-/**
- * ====== SharePoint から取得 ======
- */
-async function fetchQuizFromSharePoint() {
+/** ===== SharePoint から取得 ===== */
+async function fetchQuizFromSharePoint(){
   setStatus("SharePoint リストから問題を取得中...");
   setEnabled(false);
 
-  try {
+  try{
     const res = await fetch(apiUrl, {
       method: "GET",
       headers: {
+        // fetch例：Accept application/json;odata=nometadata [2](https://biz.techvan.co.jp/tech-microsoft/blog/contents/about_microsoft_365_copilot.html)
         "Accept": "application/json;odata=nometadata"
       },
       credentials: "same-origin"
     });
-
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const data = await res.json();
-
-    // SharePoint REST の戻りは例として data.value に配列が来るパターンがよくあります（fetch例）[3](https://blog.8bit.co.jp/?p=23130)
     const items = data.value || [];
 
-    // quiz 配列へ変換
-    quiz = items
-      .map(it => ({
-        q: it[colQuestion],
-        a: it[colAnswer],
-        correct: it[colCorrect]   // はい/いいえ列なら true/false が入る想定
-      }))
-      .filter(x => x.q && x.a && typeof x.correct === "boolean");
+    // 取得したアイテムをクイズ形式に変換
+    quiz = items.map(it => {
+      const qText = it[colQuestionJP] ?? it[colQuestionEN];  // 「タイトル」→なければ "Title"
+      const aText = it[colAnswer];
+      const cVal  = it[colCorrect];
+
+      return {
+        q: qText,
+        a: aText,
+        correct: (typeof cVal === "boolean") ? cVal : (String(cVal).toLowerCase() === "true")
+      };
+    }).filter(x => x.q && x.a && typeof x.correct === "boolean");
 
     if (quiz.length === 0) {
-      throw new Error("取得できたが、有効な問題が0件（列名/データ型を確認）");
+      // デバッグしやすいようにヒントを出す
+      console.log("RAW items sample:", items[0]);
+      throw new Error("有効な問題が0件（列名/内部名/データ型を確認）");
     }
 
     setStatus(`取得完了：${quiz.length}問`);
@@ -156,7 +139,7 @@ async function fetchQuizFromSharePoint() {
     loadQuiz();
     setEnabled(true);
 
-  } catch (e) {
+  } catch(e){
     console.error(e);
     $q.innerText = "SharePoint から取得できませんでした（権限/URL/列名を確認）";
     setStatus(`エラー：${e.message}`);
