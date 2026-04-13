@@ -1,13 +1,17 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<title>Mini Quiz</title>
+  <meta charset="UTF-8">
+  <title>Mini Quiz</title>
 </head>
 <body>
-  <h3 id="q"></h3>
-  <button onclick="show()">答えを見る</button>
-  <p id="a" style="display:none;"></p>
+
+<h3 id="q"></h3>
+
+<button onclick="showAnswer()">答えを見る</button>
+<button onclick="nextQuiz()">次の問題</button>
+
+<p id="a" style="display:none;"></p>
 
 <script>
 const quiz = [
@@ -15,13 +19,35 @@ const quiz = [
   { q: "Copilotが出てくる原因は？", a: "文書扱いされているため" }
 ];
 
-const item = quiz[Math.floor(Math.random()*quiz.length)];
-document.getElementById("q").innerText = item.q;
-document.getElementById("a").innerText = item.a;
+let currentIndex = -1;
 
-function show(){
+function loadQuiz() {
+  // 同じ問題が連続しないようにする
+  let nextIndex;
+  do {
+    nextIndex = Math.floor(Math.random() * quiz.length);
+  } while (nextIndex === currentIndex && quiz.length > 1);
+
+  currentIndex = nextIndex;
+
+  document.getElementById("q").innerText = quiz[currentIndex].q;
+  document.getElementById("a").innerText = quiz[currentIndex].a;
+  document.getElementById("a").style.display = "none";
+}
+
+// 答え表示
+function showAnswer() {
   document.getElementById("a").style.display = "block";
 }
+
+// 次の問題
+function nextQuiz() {
+  loadQuiz();
+}
+
+// 初期表示
+loadQuiz();
 </script>
+
 </body>
 </html>
