@@ -1,85 +1,173 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <title>Mini Quiz</title>
+  <meta charset="UTF-8" />
+  <title>Mini Quiz (from SharePoint List)</title>
 </head>
 <body>
 
-<h3 id="q"></h3>
+<h3 id="q">読み込み中...</h3>
 
-<!-- 選択ボタン -->
-<button onclick="answer(true)">○ 正解</button>
-<button onclick="answer(false)">× 不正解</button>
+<button id="btnO" onclick="answer(true)" disabled>○ 正解</button>
+<button id="btnX" onclick="answer(false)" disabled>× 不正解</button>
 
 <br><br>
 
-<button onclick="showAnswer()">答えを見る</button>
-<button onclick="nextQuiz()">次の問題</button>
+<button id="btnShow" onclick="showAnswer()" disabled>答えを見る</button>
+<button id="btnNext" onclick="nextQuiz()" disabled>次の問題</button>
 
 <p id="a" style="display:none;"></p>
-
-<!-- スコア表示 -->
 <p id="score"></p>
+<p id="status" style="color:#666;"></p>
 
 <script>
-const quiz = [
-  {
-    q: "SharePointでJSが直接動かない理由は？",
-    a: "セキュリティ設計のため",
-    correct: true
-  },
-  {
-    q: "Copilotが出てくる原因は？",
-    a: "文書扱いされているため",
-    correct: true
-  }
-];
+/**
+ * ====== 設定 ======
+ * sitePath: 対象サイトのパス（同一サイトなら "" でもOK）
+ * listTitle: SharePoint のリスト表示名
+ * columns: リストの列名（必要に応じて変更）
+ */
+const sitePath  = "{SITE_PATH}";     // 例: "/sites/JP_Navi" など
+const listTitle = "{LIST_TITLE}";    // 例: "Quiz"
 
+const colQuestion = "Title";         // 標準列
+const colAnswer   = "Answer";        // 例: 複数行テキスト列の内部/表示名
+const colCorrect  = "Correct";       // 例: はい/いいえ列の内部/表示名
+
+// SharePoint REST: /_api/web/lists/GetByTitle('List Title')/items でアイテム取得 [1](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/working-with-lists-and-list-items-with-rest)
+// fetch + Accept: application/json;odata=nometadata の例 [3](https://blog.8bit.co.jp/?p=23130)
+const apiUrl =
+  `${sitePath}/_api/web/lists/GetByTitle('${encodeURIComponent(listTitle)}')/items` +
+  `?$select=${encodeURIComponent([colQuestion, colAnswer, colCorrect].join(","))}`;
+
+/**
+ * ====== アプリ状態 ======
+ */
+let quiz = [];            // SharePoint から取得した問題群
 let currentIndex = -1;
 let total = 0;
 let correctCount = 0;
 
-function loadQuiz() {
-  let nextIndex;
-  do {
-    nextIndex = Math.floor(Math.random() * quiz.length);
-  } while (nextIndex === currentIndex && quiz.length > 1);
+const $q = document.getElementById("q");
+const $a = document.getElementById("a");
+const $score = document.getElementById("score");
+const $status = document.getElementById("status");
+const $btns = ["btnO","btnX","btnShow","btnNext"].map(id => document.getElementById(id));
 
-  currentIndex = nextIndex;
-
-  document.getElementById("q").innerText = quiz[currentIndex].q;
-  document.getElementById("a").innerText = "答え：" + quiz[currentIndex].a;
-  document.getElementById("a").style.display = "none";
+function setEnabled(enabled) {
+  $btns.forEach(b => b.disabled = !enabled);
 }
 
-function answer(userAnswer) {
-  total++;
-  if (userAnswer === quiz[currentIndex].correct) {
-    correctCount++;
-    alert("正解！");
-  } else {
-    alert("不正解！");
-  }
-  updateScore();
+function setStatus(msg) {
+  $status.innerText = msg || "";
 }
 
 function updateScore() {
-  document.getElementById("score").innerText =
-    `正解数：${correctCount} / ${total}`;
+  $score.innerText = `正解数：${correctCount} / ${total}`;
 }
 
+function pickNextIndex() {
+  if (quiz.length === 0) return -1;
+  let next;
+  do {
+    next = Math.floor(Math.random() * quiz.length);
+  } while (next === currentIndex && quiz.length > 1);
+  return next;
+}
+
+function renderCurrent() {
+  if (currentIndex < 0) {
+    $q.innerText = "問題がありません（リストを確認してください）";
+    $a.style.display = "none";
+    setEnabled(false);
+    return;
+  }
+  const item = quiz[currentIndex];
+  $q.innerText = item.q;
+  $a.innerText = "答え：" + item.a;
+  $a.style.display = "none";
+}
+
+function loadQuiz() {
+  currentIndex = pickNextIndex();
+  renderCurrent();
+}
+
+/**
+ * ====== 操作 ======
+ */
 function showAnswer() {
-  document.getElementById("a").style.display = "block";
+  $a.style.display = "block";
 }
 
 function nextQuiz() {
   loadQuiz();
 }
 
-// 初期表示
-loadQuiz();
+function answer(userAnswer) {
+  if (currentIndex < 0) return;
+
+  total++;
+  const isCorrect = (userAnswer === quiz[currentIndex].correct);
+  if (isCorrect) correctCount++;
+
+  alert(isCorrect ? "正解！" : "不正解！");
+  updateScore();
+}
+
+/**
+ * ====== SharePoint から取得 ======
+ */
+async function fetchQuizFromSharePoint() {
+  setStatus("SharePoint リストから問題を取得中...");
+  setEnabled(false);
+
+  try {
+    const res = await fetch(apiUrl, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json;odata=nometadata"
+      },
+      credentials: "same-origin"
+    });
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const data = await res.json();
+
+    // SharePoint REST の戻りは例として data.value に配列が来るパターンがよくあります（fetch例）[3](https://blog.8bit.co.jp/?p=23130)
+    const items = data.value || [];
+
+    // quiz 配列へ変換
+    quiz = items
+      .map(it => ({
+        q: it[colQuestion],
+        a: it[colAnswer],
+        correct: it[colCorrect]   // はい/いいえ列なら true/false が入る想定
+      }))
+      .filter(x => x.q && x.a && typeof x.correct === "boolean");
+
+    if (quiz.length === 0) {
+      throw new Error("取得できたが、有効な問題が0件（列名/データ型を確認）");
+    }
+
+    setStatus(`取得完了：${quiz.length}問`);
+    updateScore();
+    loadQuiz();
+    setEnabled(true);
+
+  } catch (e) {
+    console.error(e);
+    $q.innerText = "SharePoint から取得できませんでした（権限/URL/列名を確認）";
+    setStatus(`エラー：${e.message}`);
+    updateScore();
+    setEnabled(false);
+  }
+}
+
+// 初期化
 updateScore();
+fetchQuizFromSharePoint();
 </script>
 
 </body>
